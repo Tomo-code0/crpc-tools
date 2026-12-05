@@ -156,6 +156,9 @@ def main() -> None:
     if claude_dir.is_dir() or shutil.which("claude"):
         commands_dir = claude_dir / "commands"
         commands_dir.mkdir(parents=True, exist_ok=True)
+        # claude-toolkit のスキルへ移したコマンド。同じ名前のコマンドが残るとスキルと重なるので外す
+        for retired in ("monthly-claude-report.md",):
+            (commands_dir / retired).unlink(missing_ok=True)
         installed = 0
         local_skills_dir = Path(__file__).parent / "skills"
         if local_skills_dir.is_dir():
@@ -185,9 +188,14 @@ def main() -> None:
     print()
     subprocess.call([sys.executable, str(Path(__file__).parent / "box_login.py")])
 
-    # AI活用の月次報告の定期実行（monthly-report/README.md）
+    # AI活用の月次報告の定期実行（monthly-report/README.md）。本体は claude-toolkit、CRPC の値は profile.json
     print()
-    subprocess.call([sys.executable, str(Path(__file__).parent / "monthly-report" / "register.py")])
+    here = Path(__file__).parent
+    register = here / "vendor" / "claude-toolkit" / "tools" / "monthly-report" / "register.py"
+    if register.is_file():
+        subprocess.call([sys.executable, str(register), "--profile", str(here / "monthly-report" / "profile.json")])
+    else:
+        print("⚠️  vendor/claude-toolkit に月次報告がありません。git submodule update --init --recursive を実行してください")
 
     # Gemini API キー
     print()

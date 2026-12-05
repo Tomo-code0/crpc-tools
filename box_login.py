@@ -10,11 +10,14 @@ CRPC のメンバーだけが開ける Box のファイルに置き、ログイ�
 Secret だけでは誰の Box にも入れない（ブラウザで本人の Box のログインと許可が要る）。
 """
 
+import json
 import subprocess
 import sys
 from pathlib import Path
 
-ACCOUNT = "utokyo"  # box のアカウント名。月次報告（monthly-report）もこの名前で呼ぶ
+# box のアカウント名。月次報告と同じ名前を使うので、その設定（monthly-report/profile.json）が正本
+ACCOUNT = json.loads((Path(__file__).resolve().parent / "monthly-report" / "profile.json").read_text(encoding="utf-8"))["boxAccount"]
+
 CLIENT_ID = "6atmpf94ze5nix9j3he90l04tvkh8jx5"
 SECRET_URL = "https://ut-crescent.app.box.com/file/2612821446209"  # Projects/センター共通/AI活用/box-app-client-secret.txt
 SCRIPT = Path(__file__).resolve().parent / "vendor" / "claude-toolkit" / "tools" / "box" / "box.py"
@@ -29,7 +32,6 @@ def logged_in() -> str:
     r = box(ACCOUNT, "whoami", capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         return ""
-    import json
     try:
         return json.loads(r.stdout).get("login", "")
     except ValueError:
