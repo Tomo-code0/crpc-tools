@@ -8,5 +8,21 @@
   "boxPath": "Projects/センター共通/AI活用/月次報告",
   "firstMonth": "2026-11",
   "installLabel": "crpc-tools",
+  "envSheet": {
+    "spreadsheetId": "1CeO2KYwxhycXbyxcGxsANqIziG2Ml7-vr2UPqX-64N4",
+    "tab": "メンバー",
+    "nameColumn": "氏名",
+    "columns": [
+      "OS",
+      "主な入口",
+      "ClaudeCode導入",
+      "Google接続",
+      "Box接続",
+      "crpc-tools導入",
+      "Orca導入",
+      "月次報告_直近提出月"
+    ],
+    "credential": ".google-crpc-sheets.json"
+  },
   "setupHint": "crpc-tools の install.bat（Mac は install.command）をもう一度実行してください"
 }
