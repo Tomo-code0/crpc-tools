@@ -10,7 +10,7 @@
 - 本体は他の組織と共有する claude-toolkit の `tools/monthly-report/`（`vendor/claude-toolkit`）で、動き・載せる範囲・複数の端末の扱いはそこの README.md が正本。CRPC に固有の値（置き先の Box のフォルダ・アカウント・読む人）はこのフォルダの `profile.json` が持つ
 - 端末の環境の点検（`envcheck.mjs`）は、`profile.json` の `afterRun` で、本体が月次報告の後に呼ぶ（本体の README.md「4.2. 組織側のスクリプト」）
 - `run.mjs` は 2026-12-05 より前に登録した定期実行の入口として残してある。install を実行し直すと本体を直接呼ぶ形に変わる
-- Mac は、crpc-tools を `~/Desktop`・`~/Documents` に置いていても定期実行が動くよう、本体が動かすファイルを `~/.config/crpc/monthly-report-app/` に写して動かす（本体の README.md「3.」）。crpc-tools を更新したらインストーラを実行し直す
+- Mac は、crpc-tools を `~/Desktop`・`~/Documents` に置いていても定期実行が動くよう、本体が動かすファイルを `~/.config/crpc/monthly-report-app/` に写して動かす（本体の README.md「3.」）。登録と写しは、crpc-tools を更新した後に Claude Code で発言したときにフックが直す（インストーラの再実行は要らない。本体の README.md「3.」）
 
 ## 端末の環境の点検
 
@@ -23,9 +23,10 @@
 
 ### メンバーの確かめ方
 
-1. crpc-tools を更新し（トップの README.md「更新」）、インストーラを実行し直す。「点検の送り先を Box から取りました」と出れば送り先は入っている。点検の送り先を聞かれたら（Box から取れなかったとき）、管理者から届いた1行を貼る（まだ届いていなければ Enter）
-2. Claude Code で `/monthly-claude-report` と打つ（月次報告を手で1回動かす。前月の報告を置き済みなら作り直さず、点検だけが動く）
-3. 出力の最後の行で確かめる。「一覧へ送りました」なら届いている。「送り先が無い」なら、手元に点検の結果があれば起動はできている。「送れませんでした」「受け取りませんでした」なら、その行を管理者に伝える
+1. crpc-tools のフォルダで `git pull` と `git submodule update --init --recursive` を実行する（トップの README.md「更新」の最初の2行。インストーラの再実行は要らない。次からは `git pull` だけで claude-toolkit の中身も新しくなる）
+2. Claude Code を開いて何か1回発言する。Mac はこのとき、月次報告の定期実行が新しい形に直る（記録は `~/.config/crpc/monthly-report/selfheal.log`）。Windows は何もしなくてよい
+3. Claude Code で `/monthly-claude-report` と打つ（月次報告を手で1回動かす。前月の報告を置き済みなら作り直さず、点検だけが動く）。点検の送り先は Box から取る
+4. 出力の最後の行で確かめる。「一覧へ送りました」なら届いている。「送り先が無い」なら、手元に点検の結果があれば起動はできている。「送れませんでした」「受け取りませんでした」なら、その行を管理者に伝える
 
 ### 受け口の公開（オーナー）
 
