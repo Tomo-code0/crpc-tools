@@ -1,25 +1,31 @@
 #!/usr/bin/env node
-// 端末の環境の点検（CRPC）。月次報告の定期実行の後に run.mjs が呼ぶ。点検は読み取りだけで、設定の変更・インストール・削除をしない。
+// 端末の環境の点検（CRPC）。月次報告の定期実行の後に、本体の run.mjs が profile の afterRun として呼ぶ
+// （claude-toolkit の tools/monthly-report/README.md「4.2.」）。点検は読み取りだけで、設定の変更・インストール・削除をしない。
 //
 //   node envcheck.mjs                     その月の点検がまだなら点検し、送り先があれば一覧の受け口（gas/）へ送る
 //   node envcheck.mjs --force             済んでいても点検し直して送り直す
-//   node envcheck.mjs --no-send           点検だけで送らない
+//   node envcheck.mjs --no-send           点検だけで送らない（本体から --no-upload で呼ばれたときも同じ）
 //   node envcheck.mjs --print             点検の結果を標準出力に出すだけ（記録も送信もしない）
 //   node envcheck.mjs --print-request     送るリクエストの形を、合言葉を伏せて標準出力に出すだけ（試験用）
+//   node envcheck.mjs --fetch-endpoint    送り先を Box（profile の envEndpointBox）から取り直す（インストーラが呼ぶ）
+//   node envcheck.mjs --set-endpoint "<URL> <合言葉>"   送り先を手で書く（Box から取れないとき）
 //   --profile <file>（省くとこのフォルダの profile.json）・--month YYYY-MM（省くと前月）
 //
 // 結果は ~/.config/<id>/monthly-report/env/<氏名>_<端末名>.json、点検した月と送った時刻は同じフォルダの env-state.json
-// （月次報告本体の state.json には書かない）。送り先は ~/.config/<id>/envcheck-endpoint.json の url と token
-// （リポジトリに入れない。schedule.py が導入のときに書く）。環境変数 ENVCHECK_URL・ENVCHECK_TOKEN があればそちらを使う。
-// 送り先が無ければ送らない。送れなかった月は次の実行でやり直す。
+// （月次報告本体の state.json には書かない）。送り先は ~/.config/<id>/envcheck-endpoint.json の url と token で、
+// リポジトリに入れない。無ければ、または受け口に合言葉が違うと言われたら、Box の envEndpointBox から取り直す
+// （月次報告と同じ box.py・同じアカウント）。取れなければ送らず、手元に書くだけにする。送れなかった月は次の実行でやり直す。
+// 試験では環境変数 ENVCHECK_URL・ENVCHECK_TOKEN が送り先に勝つ。
 // 書き出すのは選択肢の値と、判定に使った手がかりの種類だけ。ファイルや会話の中身、認証情報、トークン、
 // パス、MCP サーバーの名前は入れない。手がかりで確かに決められない項目は「未確認」にし、推測で埋めない。
 // 受け口へ送るのは氏名・端末名・時刻・値だけ（手がかりは手元のファイルにだけ書く）。
+// Mac の定期実行は、このファイル1本だけを写して動かす（本体の register.py）ので、ほかのファイルを読まない。
 //
 // 値は組織の一覧（Google Sheets）の「Master」タブの選択肢に合わせる。判定の根拠は各関数の上に書く。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const UNKNOWN = "未確認";
@@ -236,14 +242,59 @@ const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 const month = opt("--month") || `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
 const check = () => checkEnv({ profile, conf, host: HOST, month, uploaded: reportState.uploaded });
 
-// 受け口へ送る中身。手がかり（basis）は送らない。合言葉は本文に入れる（Apps Script の Web アプリは見出しを読めない）
+// 送り先（受け口の URL と合言葉）。手元の envcheck-endpoint.json が正、無ければ Box から取る
+const ENDPOINT = path.join(CONF_DIR, "envcheck-endpoint.json");
 const endpoint = () => {
-  const f = readJson(path.join(CONF_DIR, "envcheck-endpoint.json")) || {};
+  const f = readJson(ENDPOINT) || {};
   return { url: process.env.ENVCHECK_URL || f.url || "", token: process.env.ENVCHECK_TOKEN || f.token || "" };
 };
+const validEndpoint = (e) => e && typeof e.url === "string" && e.url.startsWith("https://script.google.com/") && typeof e.token === "string" && /^\S{8,}$/.test(e.token);
+function saveEndpoint(e) {
+  fs.mkdirSync(CONF_DIR, { recursive: true });
+  fs.writeFileSync(ENDPOINT, JSON.stringify({ url: e.url, token: e.token }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  try { fs.chmodSync(ENDPOINT, 0o600); } catch {}
+}
+// Box の profile.envEndpointBox = { folder, name } のファイル（{ "url": ..., "token": ... }）を読み、手元に書く。
+// box.py と Python は、本体から呼ばれたときは本体が渡す場所、単独のときは vendor の claude-toolkit と各自の設定のもの
+function fetchEndpoint() {
+  const eb = profile.envEndpointBox;
+  if (!eb || !eb.folder || !eb.name) return "組織の設定に envEndpointBox が無い";
+  const py = process.env.MONTHLY_REPORT_PYTHON || conf.python || (isWin ? "python" : "python3");
+  const boxScript = process.env.MONTHLY_REPORT_BOX_SCRIPT || path.join(HERE, "..", "vendor", "claude-toolkit", "tools", "box", "box.py");
+  const box = (a) => spawnSync(py, [boxScript, profile.boxAccount, ...a], { encoding: "utf8", timeout: 120000, windowsHide: true });
+  const ls = box(["items", String(eb.folder), "--fields", "type,id,name"]);
+  if (ls.error || ls.status !== 0) return `Box のフォルダを読めない（${String(ls.error || ls.stderr || "").trim().slice(0, 150)}）`;
+  let file;
+  try { file = JSON.parse(ls.stdout).find((x) => x.type === "file" && x.name === eb.name); } catch { return "Box の応答を読めない"; }
+  if (!file) return `Box のフォルダに ${eb.name} が無い`;
+  const tmp = path.join(STATE_DIR, "work", `endpoint-${process.pid}.json`);
+  fs.mkdirSync(path.dirname(tmp), { recursive: true });
+  try {
+    const dl = box(["download", file.id, tmp]);
+    if (dl.error || dl.status !== 0) return `${eb.name} を読めない`;
+    const e = readJson(tmp);
+    if (!validEndpoint(e)) return `${eb.name} の形が違う（url は https://script.google.com/ で始め、token は空白なしの8文字以上）`;
+    saveEndpoint(e);
+    return "";
+  } finally { try { fs.unlinkSync(tmp); } catch {} }
+}
+
+// 受け口へ送る中身。手がかり（basis）は送らない。合言葉は本文に入れる（Apps Script の Web アプリは見出しを読めない）
 const payload = (r, token) => ({ token, report: { schema: r.schema, org: r.org, name: r.name, host: r.host, checkedAt: r.checkedAt, entryMonth: r.entryMonth, values: r.values } });
 
 if (has("--print")) { process.stdout.write(JSON.stringify(check(), null, 2) + "\n"); process.exit(0); }
+if (has("--fetch-endpoint")) {
+  const err = fetchEndpoint();
+  console.log(err ? `ℹ️  点検の送り先を Box から取れませんでした：${err}` : "✅ 点検の送り先を Box から取りました");
+  process.exit(err ? 1 : 0);
+}
+if (has("--set-endpoint")) {
+  const [url, token, ...more] = String(opt("--set-endpoint") || "").trim().split(/\s+/);
+  if (more.length || !validEndpoint({ url, token })) { console.log("⚠️  送り先は「https://script.google.com/... 合言葉」の1行で渡してください。書きませんでした"); process.exit(1); }
+  saveEndpoint({ url, token });
+  console.log("✅ 点検の送り先を書きました");
+  process.exit(0);
+}
 if (!conf.name) { console.error(`月次報告の設定がありません。${profile.setupHint || ""}`); process.exit(1); }
 if (has("--print-request")) {
   const ep = endpoint();
@@ -274,20 +325,31 @@ if (!state[month] || !state[month].checkedAt || has("--force")) {
 }
 
 // 2. 一覧の受け口（monthly-report/gas/、Apps Script の Web アプリ）へ送る
-if (has("--no-send") || state[month].sentAt) process.exit(0);
-const ep = endpoint();
-if (!ep.url || !ep.token) { log("点検の送り先が設定されていないので、結果は手元にだけ置きます（monthly-report/README.md「端末の環境の点検」）"); process.exit(0); }
-const r = readJson(LOCAL);
-let res, text = "";
-try {
-  // Web アプリは 302 で結果の URL へ転送する。fetch は転送先を GET で読むので、それが受け口の応答になる
-  res = await fetch(ep.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload(r, ep.token)), redirect: "follow", signal: AbortSignal.timeout(60000) });
-  text = await res.text();
-} catch (e) { log(`点検の結果を送れませんでした（次の実行でやり直します）：${e.message}`); process.exit(1); }
-let ans = null;
-try { ans = JSON.parse(text); } catch {}
-if (!res.ok || !ans || !ans.ok) {
-  log(`点検の結果を受け口が受け取りませんでした（次の実行でやり直します）：HTTP ${res.status} ${ans ? ans.error : text.replace(/\s+/g, " ").slice(0, 150)}`);
+if (has("--no-send") || has("--no-upload") || state[month].sentAt) process.exit(0);
+async function send(ep) {
+  try {
+    // Web アプリは 302 で結果の URL へ転送する。fetch は転送先を GET で読むので、それが受け口の応答になる
+    const res = await fetch(ep.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload(readJson(LOCAL), ep.token)), redirect: "follow", signal: AbortSignal.timeout(60000) });
+    const text = await res.text();
+    let ans = null;
+    try { ans = JSON.parse(text); } catch {}
+    return { status: res.status, ans, text };
+  } catch (e) { return { status: 0, ans: null, text: e.message }; }
+}
+let ep = endpoint();
+if (!ep.url || !ep.token) {
+  const err = fetchEndpoint();
+  ep = endpoint();
+  if (!ep.url || !ep.token) { log(`点検の送り先が無いので、結果は手元にだけ置きます（${err}）`); process.exit(0); }
+}
+let out = await send(ep);
+if (out.ans && out.ans.error === "合言葉が違う" && !process.env.ENVCHECK_TOKEN && !fetchEndpoint()) {
+  const again = endpoint();
+  if (again.token !== ep.token || again.url !== ep.url) out = await send(again); // 合言葉が変わっていたら取り直した送り先で送り直す
+}
+const ans = out.ans;
+if (!(out.status >= 200 && out.status < 300) || !ans || !ans.ok) {
+  log(`点検の結果を受け口が受け取りませんでした（次の実行でやり直します）：HTTP ${out.status} ${ans ? ans.error : String(out.text).replace(/\s+/g, " ").slice(0, 150)}`);
   process.exit(1);
 }
 state[month].sentAt = new Date().toISOString();

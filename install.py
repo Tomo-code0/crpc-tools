@@ -110,6 +110,26 @@ def load_existing_key() -> str:
     return key
 
 
+def _envcheck_endpoint(here):
+    """点検の送り先（一覧の受け口の URL と合言葉）を ~/.config/crpc/envcheck-endpoint.json に用意する（monthly-report/README.md）"""
+    node = shutil.which("node")
+    script = here / "monthly-report" / "envcheck.mjs"
+    if not node or not script.is_file():
+        return
+    if subprocess.call([node, str(script), "--fetch-endpoint"]) == 0:
+        return
+    if (Path.home() / ".config" / "crpc" / "envcheck-endpoint.json").is_file() or not sys.stdin.isatty():
+        return
+    try:
+        line = input("点検の送り先（管理者から届いた「URL 合言葉」の1行。無ければ Enter）: ").strip()
+    except EOFError:
+        line = ""
+    if line:
+        subprocess.call([node, str(script), "--set-endpoint", line])
+    else:
+        print("ℹ️  点検の送り先は空のままです。点検の結果は手元にだけ置きます")
+
+
 def main() -> None:
     # 行ごとに掃き出す。既定の stdout はリダイレクト・パイプ経由だとブロック
     # バッファになり、subprocess.call で呼ぶ claude-toolkit/install.py の出力が
@@ -194,8 +214,8 @@ def main() -> None:
     register = here / "vendor" / "claude-toolkit" / "tools" / "monthly-report" / "register.py"
     if register.is_file():
         subprocess.call([sys.executable, str(register), "--profile", str(here / "monthly-report" / "profile.json")])
-        # 定期実行を monthly-report/run.mjs（本体の後に端末の環境の点検をする）へ向け直す
-        subprocess.call([sys.executable, str(here / "monthly-report" / "schedule.py")])
+        # 端末の環境の点検（profile の afterRun で本体の後に動く）の送り先を Box から取る。取れなければ手で貼ってもらう
+        _envcheck_endpoint(here)
     else:
         print("⚠️  vendor/claude-toolkit に月次報告がありません。git submodule update --init --recursive を実行してください")
 
