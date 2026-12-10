@@ -7,5 +7,6 @@
   "boxFolder": "435463497599",
   "boxPath": "Projects/センター共通/AI活用/月次報告",
   "firstMonth": "2026-11",
+  "installLabel": "crpc-tools",
   "setupHint": "crpc-tools の install.bat（Mac は install.command）をもう一度実行してください"
 }

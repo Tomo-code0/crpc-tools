@@ -194,6 +194,8 @@ def main() -> None:
     register = here / "vendor" / "claude-toolkit" / "tools" / "monthly-report" / "register.py"
     if register.is_file():
         subprocess.call([sys.executable, str(register), "--profile", str(here / "monthly-report" / "profile.json")])
+        # 定期実行を monthly-report/run.mjs（本体の後に端末の環境の点検をする）へ向け直す
+        subprocess.call([sys.executable, str(here / "monthly-report" / "schedule.py")])
     else:
         print("⚠️  vendor/claude-toolkit に月次報告がありません。git submodule update --init --recursive を実行してください")
 
